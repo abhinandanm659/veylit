@@ -201,23 +201,43 @@ final class IslandController {
 
     private func installMonitors() {
         let moved: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: moved, handler: { _ in MainActor.assumeIsolated { IslandController.shared?.pointerMoved() } }) { monitors.append(m) }
-        if let m = NSEvent.addLocalMonitorForEvents(matching: moved, handler: { e in MainActor.assumeIsolated { IslandController.shared?.pointerMoved() }; return e }) { monitors.append(m) }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: moved, handler: { _ in MainActor.assumeIsolated { IslandController.shared?.pointerMoved(motion: true) } }) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: moved, handler: { e in MainActor.assumeIsolated { IslandController.shared?.pointerMoved(motion: true) }; return e }) { monitors.append(m) }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { _ in MainActor.assumeIsolated { IslandController.shared?.clickedOutside() } }) { monitors.append(m) }
     }
 
-    private func pointerMoved() {
+    private func pointerMoved(motion: Bool = false) {
         LivingLight.shared.failsafe()
         guard !locked else { return }
         let p = NSEvent.mouseLocation
-        let nowInside = Self.isInside(p, pill: pillRect, screenTop: screen.frame.maxY)
+        // A point on an adjacent display must never count as hovering this one.
+        let nowInside = screen.frame.contains(p) && Self.isInside(p, pill: pillRect, screenTop: screen.frame.maxY)
         if fullscreen && !P.alwaysVisible {
             let reveal = nowInside || model.mode == .expanded || (screen.frame.contains(p) && p.y >= screen.frame.maxY - 2)
             setFullscreenHidden(!reveal)
         }
-        guard nowInside != inside else { return }
+        guard nowInside != inside else {
+            if motion && inside { scheduleHoverExpansion() }
+            return
+        }
         inside = nowInside
         pointerChanged()
+    }
+
+    /// Only open after the pointer has rested on the island. Movement restarts
+    /// the delay; polling alone does not, so crossing between displays is safe.
+    private func scheduleHoverExpansion() {
+        expandWork?.cancel()
+        guard inside, P.hoverExpand, model.mode != .expanded,
+              Date() > suppressHoverUntil, NSEvent.pressedMouseButtons == 0 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.inside, P.hoverExpand, NSEvent.pressedMouseButtons == 0 else { return }
+            let p = NSEvent.mouseLocation
+            guard self.screen.frame.contains(p), Self.isInside(p, pill: self.pillRect, screenTop: self.screen.frame.maxY) else { return }
+            self.expand(pinned: false)
+        }
+        expandWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.225, execute: work)
     }
 
     private func pointerChanged() {
@@ -226,14 +246,7 @@ final class IslandController {
         if inside {
             collapseWork?.cancel()
             startPolling()
-            if P.hoverExpand && model.mode != .expanded && Date() > suppressHoverUntil {
-                let work = DispatchWorkItem { [weak self] in
-                    guard let self, self.inside else { return }
-                    self.expand(pinned: false)
-                }
-                expandWork?.cancel(); expandWork = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + (model.displayMode == .peek ? 0.05 : 0.1), execute: work)
-            }
+            scheduleHoverExpansion()
         } else {
             stopPolling()
             expandWork?.cancel()

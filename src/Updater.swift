@@ -44,11 +44,16 @@ final class Updater {
     // MARK: schedule
 
     func start() {
+        #if LOCAL_BUILD
+        // Keep this locally modified build from being replaced automatically.
+        return
+        #else
         let t = Timer(timeInterval: 3600, repeats: true) { _ in MainActor.assumeIsolated { Updater.shared.checkIfDue() } }
         t.tolerance = 300
         RunLoop.main.add(t, forMode: .common)
         timer = t
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self.checkIfDue() }
+        #endif
     }
 
     private func checkIfDue() {

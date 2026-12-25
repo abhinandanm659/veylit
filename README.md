@@ -101,16 +101,26 @@ How: each part of the app has its own small `@Observable` model, so a view redra
 something it shows changes. The waveform runs in Core Animation, so the system draws it, not
 the app. The window never resizes. Pointer tracking is event-driven.
 
-## Build
+## Build a DMG on macOS
 
-Requires Xcode Command Line Tools (macOS 26 SDK) and CMake.
+You need Xcode Command Line Tools with the macOS 26 SDK and CMake. Install the tools if needed.
 
 ```sh
-./scripts/test.sh     # island + Drop test suites
-./scripts/build.sh    # universal app + DMG → build/Veylit.app, Veylit.dmg (+ Veylit.dmg.sig)
+xcode-select --install
+brew install cmake
 ```
 
-No Xcode project. The app compiles with `swiftc` directly.
+From the repository directory, fetch the bundled dependency and build the disk image.
+
+```sh
+git submodule update --init --recursive
+chmod +x scripts/build.sh
+VEYLIT_LOCAL_BUILD=1 ./scripts/build.sh
+```
+
+The script creates `build/Veylit.app` and `Veylit.dmg` in the repository root. Open the DMG and drag Veylit to Applications. The build contains both Apple silicon and Intel binaries. `VEYLIT_LOCAL_BUILD=1` disables automatic update checks so a local build keeps your changes. Omit it for the standard build.
+
+The script signs the app using the available signing identity, or an ad hoc signature if none is configured. macOS may ask you to approve the locally built app and grant its usual permissions again. The project compiles directly with `swiftc` and does not require an Xcode project.
 
 **Signing.** `build.sh` signs with `VEYLIT_SIGN_IDENTITY` (Developer ID) when set, otherwise with
 a self-made "Veylit Self-Signed" certificate if it's in your keychain (a stable identity, so macOS

@@ -27,8 +27,12 @@ cp -R "$ADAPTER/build/MediaRemoteAdapter.framework" "$STAGE_ADAPTER/"
 cp "$ADAPTER/build/MediaRemoteAdapterTestClient" "$STAGE_ADAPTER/"
 
 echo "==> Compiling Swift"
+SWIFT_FLAGS=()
+if [[ "${VEYLIT_LOCAL_BUILD:-}" == "1" ]]; then
+  SWIFT_FLAGS=(-D LOCAL_BUILD)
+fi
 for ARCH in arm64 x86_64; do
-  swiftc -O -swift-version 5 -module-name Veylit \
+  swiftc -O -swift-version 5 "${SWIFT_FLAGS[@]}" -module-name Veylit \
     -target "$ARCH-apple-macosx14.0" \
     -o "$BUILD/Veylit-$ARCH" "$ROOT"/src/*.swift
   strip -STx "$BUILD/Veylit-$ARCH"   # debug names only; takes about 2 MB off the download
